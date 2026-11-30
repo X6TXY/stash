@@ -7,6 +7,10 @@ everything stays on your Mac.
 
 ![Stash panel](docs/panel.png)
 
+[![Watch the Stash launch video](docs/launch-poster.png)](docs/launch.mp4)
+
+▶ **[Watch the 25-second launch video](docs/launch.mp4)** — it is recorded from the real app.
+
 ## What it does
 
 - Remembers what you copy: text (with its formatting), links, images, files and hex colours — up to 500 clips.

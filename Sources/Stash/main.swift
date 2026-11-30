@@ -15,6 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             selfTest(outDir: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
             return
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--demo"), CommandLine.arguments.count > i + 1 {
+            selfTest(outDir: URL(fileURLWithPath: CommandLine.arguments[i + 1]), demo: true)
+            return
+        }
 
         store = Store()
         panel = PanelController(store: store)
@@ -93,32 +97,103 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleLogin() { LaunchAtLogin.toggle() }
 
     /// Renders the panel with sample data into PNGs (no hotkeys, no clipboard monitoring).
-    private func selfTest(outDir: URL) {
+    /// With `demo` it plays a scripted session and writes one PNG per step, for the launch video.
+    private func selfTest(outDir: URL, demo: Bool = false) {
         let dir = outDir.appendingPathComponent("store")
         try? FileManager.default.removeItem(at: dir)
         store = Store(dir: dir, monitor: false)
-        let samples: [Clip] = [
-            Clip(kind: .text, text: "func hello() {\n    print(\"Hello, Stash\")\n}\n\n// second paragraph of a longer snippet", appName: "Xcode", bundleID: "com.apple.dt.Xcode", pinned: true),
-            Clip(kind: .link, text: "https://example.com/some/long/path?with=query", appName: "Safari", bundleID: "com.apple.Safari"),
-            Clip(kind: .color, text: "#FF8800", appName: "Finder", bundleID: "com.apple.finder"),
+
+        // A sample picture for the image clip.
+        let picture = NSImage(size: NSSize(width: 800, height: 520), flipped: false) { rect in
+            NSGradient(colors: [NSColor(srgbRed: 1.0, green: 0.62, blue: 0.30, alpha: 1), NSColor(srgbRed: 0.93, green: 0.25, blue: 0.48, alpha: 1),
+                                NSColor(srgbRed: 0.35, green: 0.25, blue: 0.85, alpha: 1)])?.draw(in: rect, angle: -35)
+            NSColor.white.withAlphaComponent(0.9).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 560, y: 330, width: 110, height: 110)).fill()
+            let hills = NSBezierPath()
+            hills.move(to: CGPoint(x: 0, y: 0)); hills.line(to: CGPoint(x: 0, y: 150))
+            hills.curve(to: CGPoint(x: 800, y: 120), controlPoint1: CGPoint(x: 260, y: 330), controlPoint2: CGPoint(x: 520, y: 20))
+            hills.line(to: CGPoint(x: 800, y: 0)); hills.close()
+            NSColor(srgbRed: 0.16, green: 0.12, blue: 0.4, alpha: 0.85).setFill(); hills.fill()
+            return true
+        }
+        if let tiff = picture.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+           let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: dir.appendingPathComponent("sample.png"))
+        }
+
+        var samples: [Clip] = [
+            Clip(kind: .text, text: "func greet(_ name: String) -> String {\n    \"Hello, \\(name)!\"\n}\n\nprint(greet(\"Stash\"))", appName: "Xcode", bundleID: "com.apple.dt.Xcode", pinned: true),
+            Clip(kind: .link, text: "https://github.com/X6TXY/stash", appName: "Safari", bundleID: "com.apple.Safari"),
+            Clip(kind: .image, text: "1600×1040", imageFile: "sample.png", appName: "Preview", bundleID: "com.apple.Preview"),
+            Clip(kind: .color, text: "#1D4FD8", appName: "Finder", bundleID: "com.apple.finder"),
+            Clip(kind: .text, text: "Meeting notes\n\n• Ship the clipboard manager\n• Record the launch video\n• Write the README", appName: "Notes", bundleID: "com.apple.Notes"),
             Clip(kind: .file, files: ["/System/Library/CoreServices/Finder.app", "/etc/hosts"], appName: "Finder", bundleID: "com.apple.finder"),
             Clip(kind: .text, text: "Просто текст на русском, чтобы проверить перенос строк и обрезку длинного содержимого в карточке.", appName: "Notes", bundleID: "com.apple.Notes"),
         ]
+        samples[4].rtf = Data([0])
         samples.reversed().forEach(store.insert)
         store.addBoard("Work")
         store.setBoard("Work", for: store.clips[1])
+        store.setBoard("Work", for: store.clips[4])
         try? MenuIcon.preview(MenuIcon.stash)?.write(to: outDir.appendingPathComponent("menu-stash.png"))
         panel = PanelController(store: store)
+
+        guard demo else {
+            panel.show()
+            panel.debugSelect(1, multi: [2, 4])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                try? self.panel.snapshot()?.write(to: outDir.appendingPathComponent("stash-panel.png"))
+                self.panel.openPreview()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    try? self.panel.previewSnapshot()?.write(to: outDir.appendingPathComponent("stash-preview.png"))
+                    exit(0)
+                }
+            }
+            return
+        }
+
+        // Scripted session: each step changes the real UI, then it is photographed.
+        panel.demoWidth = 1720
         panel.show()
-        panel.debugSelect(1, multi: [2, 4])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-            try? self.panel.snapshot()?.write(to: outDir.appendingPathComponent("stash-panel.png"))
-            self.panel.openPreview()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                try? self.panel.previewSnapshot()?.write(to: outDir.appendingPathComponent("stash-preview.png"))
-                exit(0)
+        let p = panel!
+        let steps: [(String, () -> Void)] = [
+            ("browse-1", { p.debugSelect(0, multi: []) }),
+            ("browse-2", { p.debugSelect(1, multi: []) }),
+            ("browse-3", { p.debugSelect(2, multi: []) }),
+            ("browse-4", { p.debugSelect(3, multi: []) }),
+            ("browse-5", { p.debugSelect(4, multi: []) }),
+            ("search-1", { p.debugSelect(0, multi: []); p.debugQuery("n") }),
+            ("search-2", { p.debugQuery("no") }),
+            ("search-3", { p.debugQuery("not") }),
+            ("search-4", { p.debugQuery("notes") }),
+            ("filter-1", { p.debugQuery(""); p.debugFilter(4) }),   // Images
+            ("filter-2", { p.debugFilter(3) }),                     // Links
+            ("filter-3", { p.debugFilter(6) }),                     // board "Work"
+            ("filter-4", { p.debugFilter(1) }),                     // Pinned
+            ("multi-1", { p.debugFilter(0); p.debugSelect(0, multi: []) }),
+            ("multi-2", { p.debugSelect(1, multi: [0, 1]) }),
+            ("multi-3", { p.debugSelect(4, multi: [0, 1, 4]) }),
+            ("preview-0", { p.debugSelect(0, multi: []); p.openPreview() }),
+        ]
+        func run(_ i: Int) {
+            guard i < steps.count else {
+                try? p.previewSnapshot()?.write(to: outDir.appendingPathComponent("preview-1.png"))
+                p.closePreview()
+                p.debugSelect(2, multi: [])
+                p.openPreview()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    try? p.previewSnapshot()?.write(to: outDir.appendingPathComponent("preview-2.png"))
+                    exit(0)
+                }
+                return
+            }
+            steps[i].1()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                try? p.snapshot()?.write(to: outDir.appendingPathComponent("\(steps[i].0).png"))
+                run(i + 1)
             }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { run(0) }
     }
 }
 

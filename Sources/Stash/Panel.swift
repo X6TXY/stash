@@ -513,6 +513,15 @@ final class PanelController: NSObject, NSWindowDelegate {
     func snapshot() -> Data? { panel.contentView?.snapshotPNG() }
     func openPreview() { if !preview.isVisible { togglePreview() } }
     func previewSnapshot() -> Data? { preview.contentView?.snapshotPNG() }
+    func debugQuery(_ q: String) { model.query = q }
+    func debugFilter(_ index: Int) {
+        let all = model.filters(in: store)
+        if all.indices.contains(index) { model.filter = all[index] }
+    }
+    func closePreview() { preview.orderOut(nil) }
+    /// Fixed panel width for reproducible renders (nil = full screen width).
+    var demoWidth: CGFloat?
+
     func debugSelect(_ index: Int, multi: [Int]) {
         let items = model.items(in: store)
         model.selection = index
@@ -537,7 +546,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         model.selection = 0
         model.multi = []
         model.showToken += 1
-        panel.setFrame(NSRect(x: f.minX + inset, y: f.minY + inset, width: f.width - inset * 2, height: height), display: true)
+        panel.setFrame(NSRect(x: f.minX + inset, y: f.minY + inset, width: demoWidth ?? (f.width - inset * 2), height: height), display: true)
         panel.makeKeyAndOrderFront(nil)
         if monitor == nil {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
@@ -554,7 +563,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if !keepOpen { hide() }
+        if !keepOpen && demoWidth == nil { hide() }
     }
 
     // MARK: Preview
