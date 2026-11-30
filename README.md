@@ -9,7 +9,7 @@ everything stays on your Mac.
 
 [![Watch the Stash launch video](docs/launch-poster.png)](docs/launch.mp4)
 
-▶ **[Watch the 25-second launch video](docs/launch.mp4)** — it is recorded from the real app.
+▶ **[Watch the 25-second launch video](docs/launch.mp4)** — the interface in it is rendered from the app's own windows.
 
 ## What it does
 
