@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="128" alt="Stash icon">
+
 # Stash
 
 A clipboard history manager for the macOS menu bar. Native Swift (AppKit + SwiftUI), no third-party dependencies,
@@ -19,7 +21,23 @@ everything stays on your Mac.
 - macOS 15 or later
 - Xcode or the Xcode command line tools (Swift 5.9+)
 
-## Install
+## Download
+
+**[Download Stash (.dmg)](https://github.com/X6TXY/stash/releases/latest)** — universal, runs on Apple Silicon and Intel Macs.
+
+1. Open the `.dmg` and drag **Stash** into **Applications**.
+2. Launch it. The app is not notarized by Apple, so the first time macOS says it *"cannot be opened because Apple
+   could not verify it"*. Click **Done**, then open **System Settings → Privacy & Security**, scroll down and click
+   **Open Anyway** next to Stash. This is needed only once.
+3. Grant the permission it asks for (see *First launch* below).
+
+Prefer the terminal? This does the same as step 2:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Stash.app
+```
+
+## Build from source
 
 ```bash
 git clone https://github.com/X6TXY/stash.git
