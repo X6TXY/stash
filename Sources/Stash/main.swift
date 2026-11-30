@@ -20,7 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel = PanelController(store: store)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "list.clipboard", accessibilityDescription: "Stash")
+        statusItem.button?.image = MenuIcon.stash
+        statusItem.button?.setAccessibilityLabel("Stash")
 
         menu = NSMenu()
         menu.delegate = self
@@ -106,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         samples.reversed().forEach(store.insert)
         store.addBoard("Work")
         store.setBoard("Work", for: store.clips[1])
+        try? MenuIcon.preview(MenuIcon.stash)?.write(to: outDir.appendingPathComponent("menu-stash.png"))
         panel = PanelController(store: store)
         panel.show()
         panel.debugSelect(1, multi: [2, 4])
