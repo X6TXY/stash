@@ -132,6 +132,20 @@ Tools it offers: `recent_clips`, `search_clips` (text, app, last N days), `get_c
 `copy_to_clipboard`. It reads only text, links, colours and file paths — images are listed by size, never sent.
 It runs on your Mac and talks to the client over stdin/stdout; nothing goes over the network on its own.
 
+### Paste Stack
+
+⌃⌘C turns the Paste Stack on. Everything you copy is then collected in order (the count shows next to the menu-bar
+icon); each ⌃⌘V pastes the next item. Handy for filling a form field by field. ⌃⌘C again turns it off.
+
+### Link previews
+
+Copied links show the page title and icon (macOS LinkPresentation). Stash fetches the page for that; turn it off with
+*Load Link Previews* in the menu.
+
+### Updates
+
+*Check for Updates…* asks GitHub for the latest release once a day and offers the release page when there is one.
+
 ## Where the data lives
 
 `~/Library/Application Support/Stash/` — `history.json`, `boards.json` and the copied images. Nothing is uploaded.
@@ -141,7 +155,7 @@ Delete the folder to wipe everything.
 
 - No sync between Macs or with iPhone (that needs iCloud entitlements from a paid Apple developer account), no shared
   team pinboards, no AI suggestions of what to paste next.
-- English-only interface.
+- English and Russian interface (follows the system language).
 - A personal project: it works for daily use but has no automated tests.
 
 ## Development

@@ -94,7 +94,7 @@ struct KeyHint: View {
             Text(key).font(.system(size: 10, weight: .semibold, design: .rounded))
                 .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 17)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
-            Text(label).font(.system(size: 11))
+            Text(tr(label)).font(.system(size: 11))
         }
         .foregroundStyle(.secondary)
     }
@@ -110,7 +110,7 @@ struct Chip: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: filter.symbol).font(.system(size: 10.5, weight: .semibold))
-                Text(filter.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text(tr(filter.title)).font(.system(size: 12, weight: .medium)).lineLimit(1)
             }
             .padding(.horizontal, 10).frame(height: 26)
             .foregroundStyle(selected ? Color.white : .primary)
@@ -312,9 +312,9 @@ struct CardView: View {
     private var footer: String {
         switch clip.kind {
         case .text, .link:
-            return "\(clip.text?.count ?? 0) characters" + (clip.rtf != nil || clip.html != nil ? " · rich" : "")
+            return "\(clip.text?.count ?? 0) " + tr("characters") + (clip.rtf != nil || clip.html != nil ? " · " + tr("rich") : "")
         case .image: return clip.text ?? ""
-        case .file: let n = clip.files?.count ?? 0; return n == 1 ? "1 file" : "\(n) files"
+        case .file: let n = clip.files?.count ?? 0; return n == 1 ? tr("1 file") : "\(n) " + tr("files")
         case .color: return clip.text?.uppercased() ?? ""
         }
     }
@@ -325,7 +325,7 @@ struct CardView: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
-                        Text(title).font(.system(size: 13, weight: .semibold))
+                        Text(tr(title)).font(.system(size: 13, weight: .semibold))
                         if clip.pinned { Image(systemName: "pin.fill").font(.system(size: 9)) }
                     }
                     Text(clip.date, format: .relative(presentation: .named))
@@ -384,10 +384,21 @@ struct CardView: View {
                 .font(.system(size: 12)).lineSpacing(1.5).lineLimit(10).padding(11)
         case .link:
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: "link").font(.system(size: 18, weight: .semibold)).foregroundStyle(tint)
-                    .frame(width: 36, height: 36).background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                Text(URL(string: clip.text ?? "")?.host ?? "").font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Text(clip.text ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(4)
+                Group {
+                    if let icon = store.linkIconImage(clip) {
+                        Image(nsImage: icon).resizable().scaledToFit().padding(6)
+                    } else {
+                        Image(systemName: "link").font(.system(size: 18, weight: .semibold)).foregroundStyle(tint)
+                    }
+                }
+                .frame(width: 36, height: 36).background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                if let title = clip.linkTitle, !title.isEmpty {
+                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(3)
+                    Text(URL(string: clip.text ?? "")?.host ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                } else {
+                    Text(URL(string: clip.text ?? "")?.host ?? "").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(clip.text ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(4)
+                }
             }.padding(11)
         case .image:
             if let img = store.thumbnail(clip) {
@@ -771,14 +782,19 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func sendPaste() {
         hide()
         previousApp?.activate()
-        guard AXIsProcessTrusted() else { return } // without Accessibility the clip is just copied
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            let src = CGEventSource(stateID: .combinedSessionState)
-            for down in [true, false] {
-                let ev = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: down)
-                ev?.flags = .maskCommand
-                ev?.post(tap: .cghidEventTap)
-            }
+        postPasteKeystroke(after: 0.15)
+    }
+}
+
+/// Presses ⌘V in the frontmost app. Needs Accessibility; without it the clip is only on the clipboard.
+func postPasteKeystroke(after delay: TimeInterval) {
+    guard AXIsProcessTrusted() else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        let src = CGEventSource(stateID: .combinedSessionState)
+        for down in [true, false] {
+            let ev = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: down)
+            ev?.flags = .maskCommand
+            ev?.post(tap: .cghidEventTap)
         }
     }
 }

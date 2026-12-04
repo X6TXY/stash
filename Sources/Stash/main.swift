@@ -12,6 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var historyMenu = NSMenu()
     private var ignoredMenu = NSMenu()
     private var mcpItem: NSMenuItem!
+    private var stackItem: NSMenuItem!
+    private var previewItem: NSMenuItem!
+    private var stack: PasteStack!
+    private var updateItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let i = CommandLine.arguments.firstIndex(of: "--selftest"), CommandLine.arguments.count > i + 1 {
@@ -25,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         store = Store()
         panel = PanelController(store: store)
+        stack = PasteStack(store: store)
+        stack.onChange = { [weak self] in self?.updateStackBadge() }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = MenuIcon.stash
@@ -38,8 +44,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pauseItem = menu.addItem(withTitle: "Pause Capturing", action: #selector(togglePause), keyEquivalent: "")
         pauseItem.target = self
         menu.addItem(withTitle: "Clear History (keeps pinned)", action: #selector(clear), keyEquivalent: "").target = self
+        stackItem = menu.addItem(withTitle: "Paste Stack", action: #selector(toggleStack), keyEquivalent: "")
+        stackItem.target = self
         menu.addItem(withTitle: "Keep History", action: nil, keyEquivalent: "").submenu = historyMenu
         menu.addItem(withTitle: "Never Save From", action: nil, keyEquivalent: "").submenu = ignoredMenu
+        previewItem = menu.addItem(withTitle: "Load Link Previews", action: #selector(togglePreviews), keyEquivalent: "")
+        previewItem.target = self
         menu.addItem(.separator())
         mcpItem = menu.addItem(withTitle: "Share History with AI Tools (MCP)", action: #selector(toggleMCP), keyEquivalent: "")
         mcpItem.target = self
@@ -48,6 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem = menu.addItem(withTitle: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
         loginItem.target = self
         menu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        Updater.start(repo: "X6TXY/stash")
+        updateItem = Updater.shared.menuItem()
+        menu.addItem(updateItem)
         menu.addItem(withTitle: "Quit Stash", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         // A click on the icon opens the clipboard right away; the menu lives on right-click (or ⌥-click).
         statusItem.button?.target = self
@@ -58,6 +71,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Shortcuts.shared.register(id: "open", title: "Open Stash",
                                   default: Shortcut(keyCode: 9, modifiers: HotKey.cmd | HotKey.shift)) { [weak self] in
             self?.panel.toggle()
+        }
+        // ⌃⌘C turns the Paste Stack on/off, ⌃⌘V pastes its next item.
+        Shortcuts.shared.register(id: "stack", title: "Paste Stack On/Off",
+                                  default: Shortcut(keyCode: 8, modifiers: HotKey.cmd | HotKey.control)) { [weak self] in
+            self?.stack.toggle()
+        }
+        Shortcuts.shared.register(id: "stackNext", title: "Paste Next from Stack",
+                                  default: Shortcut(keyCode: 9, modifiers: HotKey.cmd | HotKey.control)) { [weak self] in
+            self?.stack.pasteNext()
         }
 
         // Needed only for auto-paste into the previous app; without it clips are just copied.
@@ -70,6 +92,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         loginItem.state = LaunchAtLogin.isEnabled ? .on : .off
         mcpItem.state = MCPServer.isEnabled ? .on : .off
+        stackItem.state = stack.active ? .on : .off
+        stackItem.title = tr("Paste Stack") + (stack.active ? " (\(stack.items.count))" : "")
+        Shortcuts.shared.shortcut("stack")?.apply(to: stackItem)
+        previewItem.state = Store.linkPreviews ? .on : .off
         historyMenu.removeAllItems()
         for (days, title) in [(0, "Forever"), (365, "1 Year"), (30, "1 Month"), (7, "1 Week"), (1, "1 Day")] {
             let item = historyMenu.addItem(withTitle: title, action: #selector(setRetention(_:)), keyEquivalent: "")
@@ -96,6 +122,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let tip = ignoredMenu.addItem(withTitle: "Add apps from a clip’s right-click menu", action: nil, keyEquivalent: "")
         tip.isEnabled = false
         Shortcuts.shared.shortcut("open")?.apply(to: openItem)
+        Updater.shared.refresh(updateItem)
+        localize(menu)
     }
 
     @objc private func settings() { SettingsWindow.show(title: "Stash Settings") }
@@ -130,6 +158,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleLogin() { LaunchAtLogin.toggle() }
+
+    @objc private func toggleStack() { stack.toggle() }
+
+    @objc private func togglePreviews() { Store.linkPreviews.toggle() }
+
+    /// The number of waiting Paste Stack items next to the menu-bar icon.
+    private func updateStackBadge() {
+        guard let button = statusItem.button else { return }
+        if stack.active {
+            statusItem.length = NSStatusItem.variableLength
+            button.title = " \(stack.items.count)"
+            button.imagePosition = .imageLeading
+        } else {
+            button.title = ""
+            statusItem.length = NSStatusItem.squareLength
+        }
+    }
 
     @objc private func setRetention(_ sender: NSMenuItem) { store.retentionDays = sender.tag }
 

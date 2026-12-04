@@ -1,4 +1,5 @@
 import AppKit
+import LinkPresentation
 import CryptoKit
 import ImageIO
 
@@ -23,6 +24,9 @@ struct Clip: Codable, Identifiable, Equatable {
     var hash: String?
     /// Name of the board (collection) this clip was filed into.
     var board: String?
+    /// Link previews: the page title and a saved icon file.
+    var linkTitle: String?
+    var linkIcon: String?
 
     /// Kept forever, regardless of the history limit.
     var isKept: Bool { pinned || board != nil }
@@ -142,6 +146,50 @@ final class Store: ObservableObject {
         new.appName = front?.localizedName
         new.bundleID = front?.bundleIdentifier
         insert(new)
+        onCopy?(clips[0])
+        if new.kind == .link, Store.linkPreviews, clips[0].linkTitle == nil { fetchPreview(for: clips[0]) }
+    }
+
+    /// Called for every copy Stash records (used by the Paste Stack).
+    var onCopy: ((Clip) -> Void)?
+
+    static var linkPreviews: Bool {
+        get { UserDefaults.standard.object(forKey: "linkPreviews") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "linkPreviews") }
+    }
+
+    /// Loads the page title and icon of a copied link (LinkPresentation, like Safari's share previews).
+    func fetchPreview(for clip: Clip) {
+        guard let s = clip.text, let url = URL(string: s.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
+        let provider = LPMetadataProvider()
+        provider.timeout = 8
+        provider.startFetchingMetadata(for: url) { [weak self] meta, _ in
+            guard let self, let meta else { return }
+            let title = meta.title
+            let finish: (Data?) -> Void = { png in
+                DispatchQueue.main.async {
+                    guard let i = self.clips.firstIndex(where: { $0.id == clip.id }) else { return }
+                    self.clips[i].linkTitle = title
+                    if let png {
+                        let name = UUID().uuidString + ".png"
+                        try? png.write(to: self.dir.appendingPathComponent(name))
+                        self.clips[i].linkIcon = name
+                    }
+                    self.save()
+                }
+            }
+            guard let icon = meta.iconProvider, icon.canLoadObject(ofClass: NSImage.self) else { finish(nil); return }
+            _ = icon.loadObject(ofClass: NSImage.self) { obj, _ in
+                let img = obj as? NSImage
+                let png = img.flatMap { $0.tiffRepresentation }.flatMap { NSBitmapImageRep(data: $0) }?
+                    .representation(using: .png, properties: [:])
+                finish(png)
+            }
+        }
+    }
+
+    func linkIconImage(_ clip: Clip) -> NSImage? {
+        clip.linkIcon.flatMap { NSImage(contentsOf: dir.appendingPathComponent($0)) }
     }
 
     func insert(_ new: Clip) {
@@ -151,6 +199,8 @@ final class Store: ObservableObject {
             new.pinned = old.pinned
             new.board = old.board
             if new.kind == .image { new.imageFile = old.imageFile }
+            new.linkTitle = old.linkTitle
+            new.linkIcon = old.linkIcon
         }
         clips.insert(new, at: 0)
         trim()
@@ -173,6 +223,7 @@ final class Store: ObservableObject {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(f))
             thumbs.removeObject(forKey: f as NSString)
         }
+        if let f = clip.linkIcon { try? FileManager.default.removeItem(at: dir.appendingPathComponent(f)) }
     }
 
     private func save() {
