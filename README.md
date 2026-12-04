@@ -13,12 +13,15 @@ everything stays on your Mac.
 
 ## What it does
 
-- Remembers what you copy: text (with its formatting), links, images, files and hex colours — up to 500 clips.
+- Remembers what you copy: text (with its formatting), links, images, files and hex colours — with no limit by default
+  (*Keep History* in the menu can drop clips after a day, a week, a month or a year).
 - Opens as a strip of cards at the bottom of the screen; pick one and it is pasted into the app you were in.
-- Search by typing, filter by kind, preview a clip full-size, edit text clips.
+- Search by typing, filter by kind, by the app you copied from and by date, preview a clip full-size, edit text clips.
 - **Pin** clips or file them into named **boards** to keep them forever.
 - Select several clips and paste them as one block.
-- Skips anything password managers mark as concealed; *Pause Capturing* stops recording entirely.
+- Skips anything password managers mark as concealed, and never saves copies from apps you exclude (1Password,
+  Bitwarden, Keychain Access and Passwords are excluded out of the box). *Pause Capturing* stops recording entirely.
+- Lets AI tools such as Claude Code read your history over MCP, only after you switch it on.
 
 ## Requirements
 
@@ -96,6 +99,12 @@ settings (where the shortcut can be changed), quit.
 
 Start typing at any time to search. Double-click a card to paste it; right-click for all actions.
 
+**Filter by app and date.** The funnel button next to the search field narrows the cards to one app (most-used first)
+and/or a period: today, the last 7 or 30 days, the last year.
+
+**Never save from an app.** Right-click a clip → *Never Save from …*. The list is in the menu under *Never Save From*;
+click an app there to start saving its copies again.
+
 **Boards.** The "+" chip creates a board. Right-click a clip → *Board* to file it. Clips on a board, like pinned
 clips, are never trimmed from history. Right-click a board chip to delete the board (its clips stay in history).
 
@@ -105,6 +114,24 @@ Press Space on any clip:
 
 ![Preview](docs/preview.png)
 
+### Clipboard history for AI tools (MCP)
+
+Stash includes a [Model Context Protocol](https://modelcontextprotocol.io) server, so Claude Code, Claude Desktop,
+Cursor and other MCP clients can search what you copied ("find the API URL I copied yesterday").
+
+1. Right-click the menu-bar icon → **Share History with AI Tools (MCP)**. While it is off, the server refuses every request.
+2. Right-click → **Copy MCP Setup Command** and run it in a terminal. For Claude Code it is:
+
+   ```sh
+   claude mcp add stash -- "/Applications/Stash.app/Contents/MacOS/Stash" --mcp
+   ```
+
+   Other clients take the same command and the `--mcp` argument in their MCP settings.
+
+Tools it offers: `recent_clips`, `search_clips` (text, app, last N days), `get_clip`, `list_pinboards`,
+`copy_to_clipboard`. It reads only text, links, colours and file paths — images are listed by size, never sent.
+It runs on your Mac and talks to the client over stdin/stdout; nothing goes over the network on its own.
+
 ## Where the data lives
 
 `~/Library/Application Support/Stash/` — `history.json`, `boards.json` and the copied images. Nothing is uploaded.
@@ -112,7 +139,8 @@ Delete the folder to wipe everything.
 
 ## Limitations
 
-- No sync between Macs.
+- No sync between Macs or with iPhone (that needs iCloud entitlements from a paid Apple developer account), no shared
+  team pinboards, no AI suggestions of what to paste next.
 - English-only interface.
 - A personal project: it works for daily use but has no automated tests.
 

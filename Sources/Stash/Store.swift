@@ -38,9 +38,30 @@ final class Store: ObservableObject {
     @Published var clips: [Clip] = []
     @Published var paused = false
     @Published var boards: [String] = []
+    /// Bundle IDs whose copies are never saved (password managers and anything the user adds).
+    @Published var ignoredApps: [String] = Store.loadIgnored() {
+        didSet { UserDefaults.standard.set(ignoredApps, forKey: "ignoredApps") }
+    }
+    /// How long unpinned clips are kept, in days; 0 keeps them forever.
+    @Published var retentionDays: Int = UserDefaults.standard.integer(forKey: "retentionDays") {
+        didSet { UserDefaults.standard.set(retentionDays, forKey: "retentionDays"); trim(); save() }
+    }
+
+    static let defaultIgnored = ["com.1password.1password", "com.agilebits.onepassword7", "com.bitwarden.desktop",
+                                 "com.apple.keychainaccess", "com.apple.Passwords", "com.dashlane.dashlanephonefinal"]
+
+    private static func loadIgnored() -> [String] {
+        UserDefaults.standard.stringArray(forKey: "ignoredApps") ?? defaultIgnored
+    }
+
+    func ignore(bundleID: String) {
+        guard !ignoredApps.contains(bundleID) else { return }
+        ignoredApps.append(bundleID)
+    }
+
+    func unignore(bundleID: String) { ignoredApps.removeAll { $0 == bundleID } }
 
     let dir: URL
-    private let maxUnpinned = 500
     private let maxRichBytes = 1_000_000
     private var lastChange: Int
     private var timer: Timer?
@@ -81,6 +102,7 @@ final class Store: ObservableObject {
         if types.contains(where: { hidden.contains($0.rawValue) }) { return }
 
         let front = NSWorkspace.shared.frontmostApplication
+        if let id = front?.bundleIdentifier, ignoredApps.contains(id) { return }
         var clip: Clip?
 
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
@@ -135,15 +157,15 @@ final class Store: ObservableObject {
         save()
     }
 
+    /// Drops unpinned clips older than the retention period. History is otherwise unlimited.
     private func trim() {
-        var unpinned = 0
+        guard retentionDays > 0 else { return }
+        let cutoff = Date().addingTimeInterval(-Double(retentionDays) * 86_400)
         var kept: [Clip] = []
         for c in clips {
-            if c.isKept { kept.append(c); continue }
-            unpinned += 1
-            if unpinned <= maxUnpinned { kept.append(c) } else { removeFiles(of: c) }
+            if c.isKept || c.date >= cutoff { kept.append(c) } else { removeFiles(of: c) }
         }
-        clips = kept
+        if kept.count != clips.count { clips = kept }
     }
 
     private func removeFiles(of clip: Clip) {

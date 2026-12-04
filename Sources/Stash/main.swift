@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var openItem: NSMenuItem!
     private var pauseItem: NSMenuItem!
     private var loginItem: NSMenuItem!
+    private var historyMenu = NSMenu()
+    private var ignoredMenu = NSMenu()
+    private var mcpItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let i = CommandLine.arguments.firstIndex(of: "--selftest"), CommandLine.arguments.count > i + 1 {
@@ -35,6 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pauseItem = menu.addItem(withTitle: "Pause Capturing", action: #selector(togglePause), keyEquivalent: "")
         pauseItem.target = self
         menu.addItem(withTitle: "Clear History (keeps pinned)", action: #selector(clear), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Keep History", action: nil, keyEquivalent: "").submenu = historyMenu
+        menu.addItem(withTitle: "Never Save From", action: nil, keyEquivalent: "").submenu = ignoredMenu
+        menu.addItem(.separator())
+        mcpItem = menu.addItem(withTitle: "Share History with AI Tools (MCP)", action: #selector(toggleMCP), keyEquivalent: "")
+        mcpItem.target = self
+        menu.addItem(withTitle: "Copy MCP Setup Command", action: #selector(copyMCPCommand), keyEquivalent: "").target = self
         menu.addItem(.separator())
         loginItem = menu.addItem(withTitle: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
         loginItem.target = self
@@ -60,6 +69,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         loginItem.state = LaunchAtLogin.isEnabled ? .on : .off
+        mcpItem.state = MCPServer.isEnabled ? .on : .off
+        historyMenu.removeAllItems()
+        for (days, title) in [(0, "Forever"), (365, "1 Year"), (30, "1 Month"), (7, "1 Week"), (1, "1 Day")] {
+            let item = historyMenu.addItem(withTitle: title, action: #selector(setRetention(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = days
+            item.state = store.retentionDays == days ? .on : .off
+        }
+        ignoredMenu.removeAllItems()
+        let header = ignoredMenu.addItem(withTitle: "Click an app to save its copies again", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        for id in store.ignoredApps {
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+            let name = url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? id
+            let item = ignoredMenu.addItem(withTitle: name, action: #selector(unignore(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = id
+            if let url {
+                let icon = NSWorkspace.shared.icon(forFile: url.path)
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+            }
+        }
+        ignoredMenu.addItem(.separator())
+        let tip = ignoredMenu.addItem(withTitle: "Add apps from a clip’s right-click menu", action: nil, keyEquivalent: "")
+        tip.isEnabled = false
         Shortcuts.shared.shortcut("open")?.apply(to: openItem)
     }
 
@@ -95,6 +130,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggleLogin() { LaunchAtLogin.toggle() }
+
+    @objc private func setRetention(_ sender: NSMenuItem) { store.retentionDays = sender.tag }
+
+    @objc private func unignore(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { store.unignore(bundleID: id) }
+    }
+
+    @objc private func toggleMCP() {
+        let on = !MCPServer.isEnabled
+        UserDefaults.standard.set(on, forKey: MCPServer.enabledKey)
+        if on { Toast.show("AI tools can read your clipboard history") }
+    }
+
+    @objc private func copyMCPCommand() {
+        let bin = Bundle.main.executablePath ?? "/Applications/Stash.app/Contents/MacOS/Stash"
+        let cmd = "claude mcp add stash -- \"\(bin)\" --mcp"
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(cmd, forType: .string)
+        Toast.show(MCPServer.isEnabled ? "Command copied — run it in a terminal" : "Command copied — also turn on sharing")
+    }
 
     /// Renders the panel with sample data into PNGs (no hotkeys, no clipboard monitoring).
     /// With `demo` it plays a scripted session and writes one PNG per step, for the launch video.
@@ -196,6 +252,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { run(0) }
     }
 }
+
+if CommandLine.arguments.contains("--mcp") { MCPServer.run() }
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

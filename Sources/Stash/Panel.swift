@@ -39,17 +39,34 @@ final class PanelModel: ObservableObject {
     /// Extra clips picked with ⌘-click / ⇧-arrows; pasted together.
     @Published var multi: Set<UUID> = []
     @Published var showToken = 0
+    /// Search narrowing: source app name and age in days (0 = any time).
+    @Published var app: String? { didSet { if app != oldValue { selection = 0 } } }
+    @Published var days = 0 { didSet { if days != oldValue { selection = 0 } } }
 
     var onPaste: (Clip, Bool) -> Void = { _, _ in }
     var onEdit: (Clip) -> Void = { _ in }
     var onNewBoard: (Clip?) -> Void = { _ in }
     var onDelete: (Clip) -> Void = { _ in }
+    var onIgnore: (Clip) -> Void = { _ in }
+
+    static let periods: [(days: Int, title: String)] = [(0, "Any Time"), (1, "Today"), (7, "Last 7 Days"), (30, "Last 30 Days"), (365, "Last Year")]
+
+    /// Source apps, most frequent first.
+    func apps(in store: Store) -> [String] {
+        var count: [String: Int] = [:]
+        for c in store.clips { if let a = c.appName { count[a, default: 0] += 1 } }
+        return count.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(20).map(\.key)
+    }
 
     func filters(in store: Store) -> [Filter] { Filter.basics + store.boards.map(Filter.board) }
 
     func items(in store: Store) -> [Clip] {
-        store.clips.filter { c in
+        let cutoff: Date? = days == 0 ? nil : (days == 1 ? Calendar.current.startOfDay(for: Date())
+                                                       : Date().addingTimeInterval(-Double(days) * 86_400))
+        return store.clips.filter { c in
             guard filter.matches(c) else { return false }
+            if let app, c.appName != app { return false }
+            if let cutoff, c.date < cutoff { return false }
             guard !query.isEmpty else { return true }
             let hay = [c.text, c.appName, c.board, c.files?.joined(separator: " ")].compactMap { $0 }.joined(separator: " ")
             return hay.localizedCaseInsensitiveContains(query)
@@ -128,6 +145,31 @@ struct PanelView: View {
                 }
                 .padding(.horizontal, 10).frame(width: 230, height: 28)
                 .background(.quaternary.opacity(0.7), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                Menu {
+                    Picker("Date", selection: $model.days) {
+                        ForEach(PanelModel.periods, id: \.days) { Text($0.title).tag($0.days) }
+                    }
+                    .pickerStyle(.inline)
+                    Picker("App", selection: $model.app) {
+                        Text("All Apps").tag(String?.none)
+                        ForEach(model.apps(in: store), id: \.self) { Text($0).tag(String?.some($0)) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    let active = model.app != nil || model.days != 0
+                    HStack(spacing: 4) {
+                        Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        if active {
+                            Text([model.app, PanelModel.periods.first { $0.days == model.days && $0.days != 0 }?.title]
+                                .compactMap { $0 }.joined(separator: " · "))
+                                .font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                        }
+                    }
+                    .foregroundStyle(active ? Color.accentColor : .secondary)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Filter by app and date")
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -232,6 +274,9 @@ struct PanelView: View {
             Button("New Board…") { model.onNewBoard(clip) }
         }
         Divider()
+        if let app = clip.appName, clip.bundleID != nil {
+            Button("Never Save from \(app)") { model.onIgnore(clip) }
+        }
         Button("Delete", role: .destructive) { model.onDelete(clip) }
     }
 }
@@ -501,6 +546,11 @@ final class PanelController: NSObject, NSWindowDelegate {
         model.onEdit = { [weak self] clip in self?.edit(clip) }
         model.onNewBoard = { [weak self] clip in self?.newBoard(for: clip) }
         model.onDelete = { [weak self] clip in self?.delete(clip) }
+        model.onIgnore = { [weak self] clip in
+            guard let self, let id = clip.bundleID else { return }
+            self.store.ignore(bundleID: id)
+            Toast.show("Copies from \(clip.appName ?? id) won’t be saved")
+        }
         // Keep the preview in sync with the selection (also when it changes by click).
         model.$selection.merge(with: model.$showToken).receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refreshPreview() }.store(in: &bag)
